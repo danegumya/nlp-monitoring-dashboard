@@ -37,6 +37,8 @@ ORDER BY r.date
 data = load_data(query)
 data['date'] = pd.to_datetime(data['date'])
 
+data['prob_toxic'] = np.where(data['pred_label'] == 'TOXIC', data['pred_prob'], 1.0 - data['pred_prob'])
+
 tab1, tab2 = st.tabs(["Performance Metrics", "Data Quality"])
 
 with tab1:
@@ -45,16 +47,19 @@ with tab1:
         if len(group['true_label'].unique()) > 1:
             y_true = (group['true_label'] == 'TOXIC').astype(int)
             y_pred = (group['pred_label'] == 'TOXIC').astype(int)
-            y_prob = group['pred_prob']
+            y_prob = group['prob_toxic']
+
             p, r, f1, _ = precision_recall_fscore_support(y_true, y_pred, average='binary', zero_division=0)
             auc = roc_auc_score(y_true, y_prob)
             daily_metrics.append({'date': d, 'Precision': p, 'Recall': r, 'F1': f1, 'ROC_AUC': auc})
 
     df_perf = pd.DataFrame(daily_metrics)
     fig_metrics = px.line(df_perf, x='date', y=['Precision', 'Recall', 'F1', 'ROC_AUC'])
+    fig_metrics.update_layout(yaxis_range=[0, 1])
     st.plotly_chart(fig_metrics, use_container_width=True)
 
-    fig_prob = px.histogram(data, x="pred_prob", color="pred_label", barmode="overlay", nbins=50)
+    fig_prob = px.histogram(data, x="prob_toxic", color="true_label", barmode="overlay", nbins=50,
+                            title="Распределение вероятности класса TOXIC")
     st.plotly_chart(fig_prob, use_container_width=True)
 
 with tab2:
@@ -64,16 +69,17 @@ with tab2:
     ref_data = data[data['date'].dt.date < mid_point]
     cur_data = data[data['date'].dt.date >= mid_point]
 
-    psi_value = calculate_psi(ref_data['pred_prob'], cur_data['pred_prob'])
-    ks_stat, p_value = ks_2samp(ref_data['pred_prob'], cur_data['pred_prob'])
+    psi_value = calculate_psi(ref_data['prob_toxic'], cur_data['prob_toxic'])
+    ks_stat, p_value = ks_2samp(ref_data['prob_toxic'], cur_data['prob_toxic'])
 
     c1, c2, c3 = st.columns(3)
     c1.metric("Population Stability Index", round(psi_value, 4))
     c2.metric("KS-test Statistic", round(ks_stat, 4))
     c3.metric("KS-test P-value", round(p_value, 4))
 
-    fig_box_len = px.box(data, x=data['date'].dt.date, y='word_count')
+    fig_box_len = px.box(data, x=data['date'].dt.date, y='word_count', title="Динамика длины текстов (в словах)")
     st.plotly_chart(fig_box_len, use_container_width=True)
 
-    fig_oov = px.line(data.groupby(data['date'].dt.date)['oov_proxy'].mean().reset_index(), x='date', y='oov_proxy')
+    fig_oov = px.line(data.groupby(data['date'].dt.date)['oov_proxy'].mean().reset_index(), x='date', y='oov_proxy',
+                      title="Динамика нестандартных символов (OOV Proxy)")
     st.plotly_chart(fig_oov, use_container_width=True)
