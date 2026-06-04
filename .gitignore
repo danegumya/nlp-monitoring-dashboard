@@ -1,0 +1,4 @@
+.venv/
+labeled.csv
+toxic_rubert_finetuned/
+__pycache__/
